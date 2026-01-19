@@ -1,9 +1,12 @@
 package io.geekidea.boot;
 
+import io.geekidea.boot.jt8082.config.SimulatorProperties;
 import io.geekidea.boot.util.IpUtil;
 import org.apache.commons.collections4.CollectionUtils;
+import org.mybatis.spring.annotation.MapperScan;
 import org.springframework.boot.SpringApplication;
 import org.springframework.boot.autoconfigure.SpringBootApplication;
+import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.ConfigurableApplicationContext;
 import org.springframework.core.env.ConfigurableEnvironment;
 import org.springframework.scheduling.annotation.EnableAsync;
@@ -18,6 +21,8 @@ import java.util.List;
  */
 @EnableAsync
 @SpringBootApplication
+@MapperScan("io.geekidea.boot.*.mapper")
+@EnableConfigurationProperties(SimulatorProperties.class)
 public class SpringBootPlusApplication {
 
     private static final String BACKSLASH = "/";

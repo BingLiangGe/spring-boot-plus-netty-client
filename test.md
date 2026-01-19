@@ -18,47 +18,39 @@
 
 二、
 
-1、连接上之后、需要做一系列事情。包括设备的认证、心跳等、然后不同的设备需要做不同的事情。
+1、设备建立连接
+
+2、设备需要跟数据库对应的设备要一致
+
+3、设备上行
+
+终端上行消息 (设备 → 平台)
+消息 ID	消息名称	描述	消息体内容
+0x0002	心跳	保活信号，消息体为空	无
+0x0100	终端注册	终端注册请求	省份 ID, 城市 ID, 厂商 ID, 终端类型, 终端 ID, 车牌信息
+0x0102	终端鉴权	使用鉴权码进行终端鉴权	鉴权码字符串
+0x0200	位置上报	GPS 定位信息	位置数据, 速度, 方向
+0x0900	数据上报	自定义透传	设备特定状态数据
+
+4、设备下行
+平台下行消息 (平台 → 设备)
+消息 ID	消息名称	描述	消息体内容
+0x8001	通用应答	上行消息的 ACK	应答流水号, 应答消息 ID, 结果码
+0x8100	终端注册应答	平台对注册的响应	应答流水号, 结果, 鉴权码
+0x8900	数据下发透传	下发至设备的自定义命令	设备特定命令数据
 
 
 
-import java.nio.charset.Charset;
+三、
 
-/**
-* @Author: peter
-* @Date: 2025-01-10
-* @Description: JT808协议参数集合
-* @Version: 1.0
-  */
-  public class JT808Const {
-  //默认字符集为GBK
-  public static final Charset DEFAULT_CHARSET = Charset.forName("GBK");
-  //消息分隔符
-  public static final byte PKG_DELIMITER = 0x7e;
-  // 终端应答
-  public static final short TERMINAL_RESP_COMMON = 0x0001; //终端通用应答
-  // 终端消息分类
-  public static final short TERMINAL_MSG_HEARTBEAT = 0x0002; //心跳
-  public static final short TERMINAL_MSG_REGISTER = 0x0100; //注册
-  public static final short TERMINAL_MSG_LOGOUT = 0x0003;//注销
-  public static final short TERMINAL_MSG_AUTH = 0x0102;//鉴权
-  public static final short TERMINAL_MSG_LOCATION = 0x0200;//位置
+1、一小会就离线了、需要维持长连接会话呀。
 
-  public static final short TERMINAL_MSG_REPORT = (short) 0x0900;//上报
-  public static final short TERMINAL_MSG_TRANS = (short) 0x8900;//下发
-  //服务器应答
-  public static final short SERVER_RESP_COMMON = (short) 0x8001;//通用应答
-  public static final short SERVER_RESP_REGISTER = (short) 0x8100;//注册应答
-  }
-
-  
-  生成的客户端需要跟数据库当中的设备一致呀。（是创建时生成、还是先生成、然后从数据当中去取、然后建立连接）、然后开始做事情。
-
-
-  
+2、没有4G模块呀、windows跟Linux网络不能互通呀、需要维持好会话之后、然后部署到服务器上去、然后进行测试、验证。
 
 
 
 
-明天晚上分析整个后台以及设备代码。
+
+
+
 

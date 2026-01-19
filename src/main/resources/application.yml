@@ -249,3 +249,24 @@ logback-spring:
   # error级别文件名称(只有error日志)
   error-file-name: boot-error
 
+simulator:
+  host: 117.21.14.222
+  port: 62522
+  device-count: 5
+  connect-interval-ms: 5
+  heartbeat-seconds: 30
+
+  # 连接前是否确保 t_container 存在（建议 true）
+  ensure-container-before-connect: true
+
+  # 是否写 tl_device_bind_record（绑定日志，可选）
+  write-bind-log: true
+
+  # 写 t_container 需要的必填字段
+  container-type-code: wet-wipe-030-b
+  container-nums: 1
+  belong-id: 349
+
+  # 可选：写日志表的创建人信息
+  creator: 380
+  create-name: 木木员工
