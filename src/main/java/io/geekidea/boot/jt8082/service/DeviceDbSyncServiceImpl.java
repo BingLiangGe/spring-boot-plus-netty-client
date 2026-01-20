@@ -143,7 +143,9 @@ public class DeviceDbSyncServiceImpl implements DeviceDbSyncService {
 
             c.setRuntimeStatus(nvl(props.getRuntimeStatus(), 1));
             c.setRuntimeError(null);
-
+            c.setOnlineTime(new Date());
+            c.setVersion("LC-SZJ-01-030-V25090518");
+            c.setBindTime(new Date());
             toInsert.add(c);
         }
 

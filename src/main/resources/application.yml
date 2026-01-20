@@ -252,9 +252,7 @@ logback-spring:
 simulator:
   host: 117.21.14.222
   port: 62522
-  device-count: 5
   connect-interval-ms: 5
-  heartbeat-seconds: 30
 
   # 连接前是否确保 t_container 存在（建议 true）
   ensure-container-before-connect: true
