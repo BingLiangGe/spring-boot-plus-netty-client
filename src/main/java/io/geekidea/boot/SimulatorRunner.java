@@ -7,6 +7,7 @@ import io.geekidea.boot.jt8082.handler.SimulatorClientHandler;
 import io.geekidea.boot.jt8082.config.SimulatorProperties;
 import io.geekidea.boot.jt8082.service.ContainerService;
 import io.geekidea.boot.jt8082.service.DeviceDbSyncService;
+import io.geekidea.boot.util.DeviceIdGenerator2;
 import io.netty.bootstrap.Bootstrap;
 import io.netty.channel.*;
 import io.netty.channel.nio.NioEventLoopGroup;
@@ -63,7 +64,7 @@ public class SimulatorRunner implements CommandLineRunner {
         }
 
         // 1) 生成设备（imei/sn/qrCode）
-        List<DeviceSession> sessions = DeviceIdGenerator.generateSessions(props.getDeviceCount());
+        List<DeviceSession> sessions = DeviceIdGenerator2.generateSessions(props.getDeviceCount());
         log.info("[SIM_GEN] deviceCount={} firstImei={}",
                 sessions.size(), sessions.isEmpty() ? "null" : sessions.get(0).getImei());
 

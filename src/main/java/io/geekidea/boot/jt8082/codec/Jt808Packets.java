@@ -27,7 +27,7 @@ public class Jt808Packets {
          * @return 设备IMEI号
          */
         String imei();
-        
+
         /**
          * 获取流水号
          * @return 流水号
@@ -56,6 +56,9 @@ public class Jt808Packets {
         public short flowId;
         /** 消息体 */
         public ByteBuf body;
+
+        // ✅ 改为 byte[]，不再持有 ByteBuf
+        public byte[] bodyBytes;
 
         /**
          * 获取消息体长度
