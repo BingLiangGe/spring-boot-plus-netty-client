@@ -5,6 +5,7 @@ import io.geekidea.boot.jt8082.DeviceSession;
 import io.geekidea.boot.jt8082.SimulatorChannelInitializer;
 import io.geekidea.boot.jt8082.handler.SimulatorClientHandler;
 import io.geekidea.boot.jt8082.config.SimulatorProperties;
+import io.geekidea.boot.jt8082.service.ContainerService;
 import io.geekidea.boot.jt8082.service.DeviceDbSyncService;
 import io.netty.bootstrap.Bootstrap;
 import io.netty.channel.*;
@@ -38,6 +39,8 @@ public class SimulatorRunner implements CommandLineRunner {
     private final SimulatorProperties props;
     private final DeviceDbSyncService dbSyncService;
     private final SimulatorChannelInitializer channelInitializer;
+    private final ContainerService containerService;
+
 
     /** 用 latch 保持 JVM 不退出（不依赖 System.in） */
     private final CountDownLatch keepAliveLatch = new CountDownLatch(1);

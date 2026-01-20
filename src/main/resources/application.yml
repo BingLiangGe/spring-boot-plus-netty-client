@@ -252,8 +252,6 @@ logback-spring:
 simulator:
   host: 117.21.14.222
   port: 62522
-  connect-interval-ms: 5
-
   # 连接前是否确保 t_container 存在（建议 true）
   ensure-container-before-connect: true
 
@@ -268,3 +266,17 @@ simulator:
   # 可选：写日志表的创建人信息
   creator: 380
   create-name: 木木员工
+
+  deviceCount: 20
+  connectIntervalMs: 2
+
+    # ✅ 心跳：必须开
+  heartbeatEnabled: true
+  heartbeatWriterIdleSec: 25   # 建议 20~30，必须 < 服务端 readerIdle(≈60)
+
+    # ✅ 连接后是否立即发鉴权（推荐先开）
+  authOnConnect: true
+  authCodeFromImei: true       # authCode 用 imei（你也可以改成固定 token）
+
+    # 日志控制（避免 10k+ 设备刷爆）
+  logHeartbeatEvery: 64        # 每 64 次心跳打印一次

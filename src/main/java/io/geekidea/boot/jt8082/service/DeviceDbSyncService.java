@@ -33,4 +33,7 @@ public interface DeviceDbSyncService {
      * connect 失败记录（可选，只打日志/扩展字段）
      */
     void markConnectFail(DeviceSession session, String host, int port, Throwable cause);
+
+
+
 }

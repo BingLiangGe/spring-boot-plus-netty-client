@@ -3,6 +3,7 @@ package io.geekidea.boot.jt8082;
 import io.geekidea.boot.jt8082.codec.Jt808ClientDecoder;
 import io.geekidea.boot.jt8082.codec.Jt808ClientEncoder;
 import io.geekidea.boot.jt8082.config.SimulatorProperties;
+import io.geekidea.boot.jt8082.constant.JT808Const;
 import io.geekidea.boot.jt8082.handler.SimulatorClientHandler;
 import io.geekidea.boot.jt8082.service.DeviceDbSyncService;
 import io.netty.buffer.Unpooled;
@@ -16,9 +17,6 @@ import org.springframework.stereotype.Component;
 
 import java.util.concurrent.TimeUnit;
 
-/**
- * 客户端 pipeline 初始化器（Spring 注入）
- */
 @Component
 @RequiredArgsConstructor
 public class SimulatorChannelInitializer extends ChannelInitializer<Channel> {
@@ -30,21 +28,26 @@ public class SimulatorChannelInitializer extends ChannelInitializer<Channel> {
     protected void initChannel(Channel ch) {
         ChannelPipeline p = ch.pipeline();
 
-        // 心跳：writer idle
-        p.addLast("idle", new IdleStateHandler(0, props.getHeartbeatSeconds(), 0, TimeUnit.SECONDS));
+        // ✅ Idle：WRITER_IDLE 触发发心跳
+        p.addLast("idle", new IdleStateHandler(
+                0,
+                props.getHeartbeatWriterIdleSec(),
+                0,
+                TimeUnit.SECONDS
+        ));
 
-        // 按 0x7e 切帧（与你服务端一致）
+        // ✅ 按 0x7E 切帧（会自动 strip delimiter）
         p.addLast("frame", new DelimiterBasedFrameDecoder(
-                1100,
+                2048,
                 Unpooled.copiedBuffer(new byte[]{JT808Const.PKG_DELIMITER}),
                 Unpooled.copiedBuffer(new byte[]{JT808Const.PKG_DELIMITER, JT808Const.PKG_DELIMITER})
         ));
 
-        // JT808 编解码
+        // 你原来的编解码（留着也行，不影响我们直接写 ByteBuf）
         p.addLast("decoder", new Jt808ClientDecoder());
         p.addLast("encoder", new Jt808ClientEncoder());
 
-        // 业务 handler（连接/断开时写 DB）
-        p.addLast("handler", new SimulatorClientHandler(dbSyncService));
+        // ✅ 业务 handler：在 WRITER_IDLE 里发心跳
+        p.addLast("handler", new SimulatorClientHandler(dbSyncService, props));
     }
 }
