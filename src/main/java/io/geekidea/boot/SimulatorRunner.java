@@ -1,6 +1,5 @@
 package io.geekidea.boot;
 
-import io.geekidea.boot.jt8082.DeviceIdGenerator;
 import io.geekidea.boot.jt8082.DeviceSession;
 import io.geekidea.boot.jt8082.SimulatorChannelInitializer;
 import io.geekidea.boot.jt8082.handler.SimulatorClientHandler;
@@ -25,11 +24,12 @@ import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 
 /**
- * 模拟器启动器（稳定版：不会自己挂）
- * 1) 生成设备
- * 2) 连接前写库
- * 3) Netty connect
- * 4) 进程永久运行，直到你主动停止
+ * 模拟器启动器（分批版：每批500个，批间隔约5秒）
+ *
+ * 流程：
+ * 1) 生成设备 sessions
+ * 2) 每批500：先写库 -> 再发起连接 -> 等待本批连接结果一段时间 -> 批间隔约5秒
+ * 3) 进程永久运行，直到你主动停止
  */
 @Component
 @RequiredArgsConstructor
@@ -37,11 +37,22 @@ public class SimulatorRunner implements CommandLineRunner {
 
     private static final Logger log = LoggerFactory.getLogger(SimulatorRunner.class);
 
+    /** 固定批大小：500 */
+    private static final int BATCH_SIZE = 500;
+
+    /** 固定批间隔：5s 左右 */
+    private static final long BATCH_INTERVAL_MS = 5000L;
+
+    /** connect 超时（与 Bootstrap 里的 CONNECT_TIMEOUT_MILLIS 保持一致） */
+    private static final int CONNECT_TIMEOUT_MILLIS = 8000;
+
+    /** 每批等待连接结果的最大时间（避免下一批叠加太多“正在握手”的连接） */
+    private static final long BATCH_AWAIT_MS = CONNECT_TIMEOUT_MILLIS + 2000L;
+
     private final SimulatorProperties props;
     private final DeviceDbSyncService dbSyncService;
     private final SimulatorChannelInitializer channelInitializer;
     private final ContainerService containerService;
-
 
     /** 用 latch 保持 JVM 不退出（不依赖 System.in） */
     private final CountDownLatch keepAliveLatch = new CountDownLatch(1);
@@ -52,7 +63,7 @@ public class SimulatorRunner implements CommandLineRunner {
     @Override
     public void run(String... args) throws Exception {
 
-        // 0) 基础校验（防止空 host/port）
+        // 0) 基础校验
         if (props.getHost() == null || props.getHost().trim().isEmpty()) {
             throw new IllegalArgumentException("simulator.host 不能为空");
         }
@@ -68,10 +79,7 @@ public class SimulatorRunner implements CommandLineRunner {
         log.info("[SIM_GEN] deviceCount={} firstImei={}",
                 sessions.size(), sessions.isEmpty() ? "null" : sessions.get(0).getImei());
 
-        // 2) 连接前写库（关键）
-        dbSyncService.prepareBeforeConnect(sessions);
-
-        // 3) Netty 启动
+        // 2) Netty 启动
         int threads = Math.min(8, Math.max(2, Runtime.getRuntime().availableProcessors() * 2));
         this.group = new NioEventLoopGroup(threads);
 
@@ -80,34 +88,98 @@ public class SimulatorRunner implements CommandLineRunner {
                 .channel(NioSocketChannel.class)
                 .option(ChannelOption.TCP_NODELAY, true)
                 .option(ChannelOption.SO_KEEPALIVE, true)
-                .option(ChannelOption.CONNECT_TIMEOUT_MILLIS, 8000)
+                .option(ChannelOption.CONNECT_TIMEOUT_MILLIS, CONNECT_TIMEOUT_MILLIS)
                 .handler(channelInitializer);
 
-        // 4) 逐个设备连接（节流）
         InetSocketAddress remote = new InetSocketAddress(props.getHost(), props.getPort());
-        for (DeviceSession session : sessions) {
 
-            Bootstrap b = bs.clone().attr(SimulatorClientHandler.ATTR_SESSION, session);
+        // 3) 分批执行：每批500
+        int total = sessions.size();
+        int batchNo = 0;
 
-            b.connect(remote).addListener((ChannelFutureListener) f -> {
-                if (f.isSuccess()) {
-                    Channel ch = f.channel();
-                    log.info("[CONNECT_OK] imei={} ch={} local={} remote={}",
-                            session.getImei(),
-                            ch.id().asShortText(),
-                            ch.localAddress(),
-                            ch.remoteAddress());
-                } else {
-                    dbSyncService.markConnectFail(session, props.getHost(), props.getPort(), f.cause());
-                }
-            });
+        for (int start = 0; start < total; start += BATCH_SIZE) {
+            long batchStartMs = System.currentTimeMillis();
+            batchNo++;
 
-            if (props.getConnectIntervalMs() > 0) {
-                Thread.sleep(props.getConnectIntervalMs());
+            int end = Math.min(start + BATCH_SIZE, total);
+            List<DeviceSession> batch = sessions.subList(start, end);
+
+            String firstImei = batch.isEmpty() ? "null" : batch.get(0).getImei();
+            String lastImei = batch.isEmpty() ? "null" : batch.get(batch.size() - 1).getImei();
+
+            log.info("[SIM_BATCH_BEGIN] batchNo={} range=[{}..{}) size={} firstImei={} lastImei={}",
+                    batchNo, start, end, batch.size(), firstImei, lastImei);
+
+            // 3.1) 每批先写库（不再一次性写全量）
+            try {
+                dbSyncService.prepareBeforeConnect(batch);
+                log.info("[SIM_BATCH_DB_OK] batchNo={} size={}", batchNo, batch.size());
+            } catch (Exception e) {
+                // 写库失败：本批直接跳过连接，避免大量“无记录连接”
+                log.error("[SIM_BATCH_DB_FAIL] batchNo={} size={} err={}",
+                        batchNo, batch.size(), e.getMessage(), e);
+
+                // 仍然按批间隔走，避免疯狂重试
+                sleepToNextBatch(batchStartMs, batchNo);
+                continue;
             }
+
+            // 3.2) 本批连接（不再一次性全量 connect）
+            CountDownLatch batchLatch = new CountDownLatch(batch.size());
+
+            for (DeviceSession session : batch) {
+                final DeviceSession s = session;
+
+                Bootstrap b = bs.clone().attr(SimulatorClientHandler.ATTR_SESSION, s);
+
+                int finalBatchNo = batchNo;
+                b.connect(remote).addListener((ChannelFutureListener) f -> {
+                    try {
+                        if (f.isSuccess()) {
+                            Channel ch = f.channel();
+                            log.info("[CONNECT_OK] batchNo={} imei={} ch={} local={} remote={}",
+                                    finalBatchNo,
+                                    s.getImei(),
+                                    ch.id().asShortText(),
+                                    ch.localAddress(),
+                                    ch.remoteAddress());
+                        } else {
+                            dbSyncService.markConnectFail(s, props.getHost(), props.getPort(), f.cause());
+                        }
+                    } finally {
+                        batchLatch.countDown();
+                    }
+                });
+
+                // （可选）批内小节流：如果你 props 里配置了 connectIntervalMs，就每个连接之间睡一下
+                // 不配就是 0，不影响你“每批500，批间隔5s”的大节奏
+                if (props.getConnectIntervalMs() > 0) {
+                    try {
+                        Thread.sleep(props.getConnectIntervalMs());
+                    } catch (InterruptedException ie) {
+                        Thread.currentThread().interrupt();
+                        break;
+                    }
+                }
+            }
+
+            // 3.3) 等待本批连接结果一段时间（成功/失败都会 countDown），避免下一批叠加太多“正在握手”的连接
+            try {
+                boolean done = batchLatch.await(BATCH_AWAIT_MS, TimeUnit.MILLISECONDS);
+                log.info("[SIM_BATCH_CONNECT_WAIT] batchNo={} done={} awaitMs={}",
+                        batchNo, done, BATCH_AWAIT_MS);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                log.warn("[SIM_BATCH_CONNECT_WAIT_INTERRUPTED] batchNo={}", batchNo);
+            }
+
+            // 3.4) 批间隔：约 5 秒（不足补齐）
+            sleepToNextBatch(batchStartMs, batchNo);
+
+            log.info("[SIM_BATCH_END] batchNo={} range=[{}..{}) size={}", batchNo, start, end, batch.size());
         }
 
-        // 5) 注册 JVM shutdownHook：你点 IDEA Stop / kill 进程，会触发这里优雅关闭
+        // 4) shutdownHook：你点 IDEA Stop / kill 进程，会触发这里优雅关闭
         Runtime.getRuntime().addShutdownHook(new Thread(() -> {
             try {
                 log.warn("[SIM_SHUTDOWN_HOOK] stopping...");
@@ -117,20 +189,40 @@ public class SimulatorRunner implements CommandLineRunner {
             }
         }, "simulator-shutdown-hook"));
 
-        // 6) 关键：保持程序一直运行（不依赖 System.in）
-        log.info("[SIM_READY] startedDevices={} (connect tasks submitted). keep running...",
-                props.getDeviceCount());
+        // 5) 保持程序一直运行
+        log.info("[SIM_READY] totalDevices={} batchSize={} batchIntervalMs={} (connect tasks submitted). keep running...",
+                props.getDeviceCount(), BATCH_SIZE, BATCH_INTERVAL_MS);
 
         try {
-            keepAliveLatch.await(); // 一直等到 shutdownHook 或 @PreDestroy countDown
+            keepAliveLatch.await();
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
         }
     }
 
+    /**
+     * 批间隔控制：让每批“开始时间”到“下一批开始时间”尽量接近 5s
+     */
+    private void sleepToNextBatch(long batchStartMs, int batchNo) {
+        long elapsed = System.currentTimeMillis() - batchStartMs;
+        long sleepMs = BATCH_INTERVAL_MS - elapsed;
+
+        if (sleepMs > 0) {
+            try {
+                log.info("[SIM_BATCH_SLEEP] batchNo={} elapsedMs={} sleepMs={}", batchNo, elapsed, sleepMs);
+                Thread.sleep(sleepMs);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                log.warn("[SIM_BATCH_SLEEP_INTERRUPTED] batchNo={}", batchNo);
+            }
+        } else {
+            // 本批自身耗时已超过 5s，就不额外睡了
+            log.info("[SIM_BATCH_SLEEP_SKIP] batchNo={} elapsedMs={} (>= {})", batchNo, elapsed, BATCH_INTERVAL_MS);
+        }
+    }
+
     @PreDestroy
     public void onDestroy() {
-        // Spring 容器关闭时会调用（比如你正常停止应用）
         try {
             log.warn("[SIM_PREDESTROY] spring context closing, stopping...");
             stopNetty();
@@ -145,7 +237,6 @@ public class SimulatorRunner implements CommandLineRunner {
         if (g == null) return;
 
         try {
-            // 给点时间让 close/flush 完成
             g.shutdownGracefully(0, 5, TimeUnit.SECONDS).syncUninterruptibly();
             log.warn("[SIM_STOP] eventLoopGroup shutdown done.");
         } catch (Exception e) {

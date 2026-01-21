@@ -48,7 +48,7 @@ public class SimulatorClientHandler extends ChannelInboundHandlerAdapter {
             dbSyncService.markOnline(s, ctx.channel());
         }
 
-        // ✅ 连接后立刻发一次鉴权（可关）
+        //  连接后立刻发一次鉴权（可关）
         if (props.isAuthOnConnect() && imei != null && !imei.isEmpty()) {
             String authCode = props.isAuthCodeFromImei() ? imei : "DEFAULT_AUTH";
             ByteBuf auth = Jt808RawBuilder.buildAuth0102(ctx.alloc(), imei, authCode);
@@ -56,7 +56,7 @@ public class SimulatorClientHandler extends ChannelInboundHandlerAdapter {
             log.info("[AUTH_SEND] imei={} authCodeLen={}", imei, authCode.length());
         }
 
-        // ✅ 连接后立刻发一次心跳（避免刚好卡在服务端 60s idle）
+        // 连接后立刻发一次心跳（避免刚好卡在服务端 60s idle）
         if (props.isHeartbeatEnabled() && imei != null && !imei.isEmpty()) {
             ByteBuf hb = Jt808RawBuilder.buildHeartbeat0002(ctx.alloc(), imei);
             ctx.writeAndFlush(hb);

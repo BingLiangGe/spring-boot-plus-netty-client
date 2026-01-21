@@ -1,5 +1,5 @@
 server:
-  port: 8888
+  port: 8889
   servlet:
     context-path: /api
   tomcat:
@@ -267,7 +267,7 @@ simulator:
   creator: 380
   create-name: 木木员工
 
-  deviceCount: 20
+  deviceCount: 1500
   connectIntervalMs: 2
 
     # ✅ 心跳：必须开
