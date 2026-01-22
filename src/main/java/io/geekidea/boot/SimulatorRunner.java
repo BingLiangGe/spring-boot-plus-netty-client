@@ -123,10 +123,8 @@ public class SimulatorRunner implements CommandLineRunner {
                 sleepToNextBatch(batchStartMs, batchNo);
                 continue;
             }
-
             // 3.2) 本批连接（不再一次性全量 connect）
             CountDownLatch batchLatch = new CountDownLatch(batch.size());
-
             for (DeviceSession session : batch) {
                 final DeviceSession s = session;
 
