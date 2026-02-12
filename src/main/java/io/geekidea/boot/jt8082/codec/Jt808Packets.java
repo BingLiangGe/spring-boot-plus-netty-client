@@ -2,6 +2,7 @@ package io.geekidea.boot.jt8082.codec;
 
 import io.geekidea.boot.jt8082.JT808Const;
 import io.netty.buffer.ByteBuf;
+import io.netty.buffer.Unpooled;
 
 import java.nio.charset.Charset;
 
@@ -41,10 +42,6 @@ public class Jt808Packets {
         void writeBody(ByteBuf out);
     }
 
-    /**
-     * 服务端下行数据包基类
-     * 表示从服务器接收到并解码后的数据包
-     */
     public static class InboundPacket {
         /** 消息ID */
         public short msgId;
@@ -54,101 +51,101 @@ public class Jt808Packets {
         public String imei;
         /** 流水号 */
         public short flowId;
-        /** 消息体 */
-        public ByteBuf body;
 
-        // ✅ 改为 byte[]，不再持有 ByteBuf
+        // ✅ 只保留 byte[]，不再依赖 ByteBuf
         public byte[] bodyBytes;
 
         /**
-         * 获取消息体长度
-         * 从消息体属性的低10位中解析得到
-         * @return 消息体长度
+         * 获取消息体长度（低10位）
          */
         public int bodyLen() {
             return msgBodyProps & 0x03FF;
         }
     }
 
-    /**
-     * 0x8100 注册应答数据包
-     * 服务器对终端注册请求的应答
-     * 消息体格式：replyFlowId(2) + result(1) + authCode(N,GBK)
-     */
     public static class RegisterResp extends InboundPacket {
-        /** 应答流水号 */
         public short replyFlowId;
-        /** 结果：0-成功，1-车辆已存在，2-数据库错误，3-终端已存在，4-终端已被绑定 */
         public byte result;
-        /** 鉴权码，成功时返回 */
         public String authCode;
 
-        /**
-         * 解析InboundPacket为RegisterResp
-         * @param p InboundPacket对象
-         * @return RegisterResp对象
-         */
         public static RegisterResp parse(InboundPacket p) {
             RegisterResp r = new RegisterResp();
+
             // 复制基础字段
             r.msgId = p.msgId;
             r.msgBodyProps = p.msgBodyProps;
             r.imei = p.imei;
             r.flowId = p.flowId;
-            r.body = p.body;
+            r.bodyBytes = p.bodyBytes;
 
-            // 解析消息体
-            ByteBuf bb = p.body;
-            r.replyFlowId = bb.readShort();
-            r.result = bb.readByte();
-            // 读取剩余字节作为鉴权码
-            int left = bb.readableBytes();
-            if (left > 0) {
-                byte[] bytes = new byte[left];
-                bb.readBytes(bytes);
-                r.authCode = new String(bytes, JT808Const.DEFAULT_CHARSET);
-            } else {
-                r.authCode = "";
+            // ✅ 从 bodyBytes 解析（最少需要 2 + 1 = 3 字节）
+            byte[] bytes = (p.bodyBytes == null) ? new byte[0] : p.bodyBytes;
+            ByteBuf bb = Unpooled.wrappedBuffer(bytes);
+            try {
+                if (bb.readableBytes() < 3) {
+                    // 数据不足，按“空/异常包”兜底，不抛异常
+                    r.replyFlowId = 0;
+                    r.result = (byte) 0xFF;
+                    r.authCode = "";
+                    return r;
+                }
+
+                r.replyFlowId = bb.readShort();
+                r.result = bb.readByte();
+
+                int left = bb.readableBytes();
+                if (left > 0) {
+                    byte[] auth = new byte[left];
+                    bb.readBytes(auth);
+                    r.authCode = new String(auth, JT808Const.DEFAULT_CHARSET);
+                } else {
+                    r.authCode = "";
+                }
+                return r;
+            } finally {
+                // wrappedBuffer 也是 ByteBuf，习惯性释放
+                bb.release();
             }
-            return r;
         }
     }
 
-    /**
-     * 0x8001 通用应答数据包
-     * 服务器对终端请求的通用应答
-     * 消息体格式：replyFlowId(2) + replyId(2) + result(1)
-     */
     public static class ServerCommonResp extends InboundPacket {
-        /** 应答流水号 */
         public short replyFlowId;
-        /** 应答消息ID */
         public short replyId;
-        /** 结果：0-成功，1-失败，2-消息有误，3-不支持 */
         public byte result;
 
-        /**
-         * 解析InboundPacket为ServerCommonResp
-         * @param p InboundPacket对象
-         * @return ServerCommonResp对象
-         */
         public static ServerCommonResp parse(InboundPacket p) {
             ServerCommonResp r = new ServerCommonResp();
+
             // 复制基础字段
             r.msgId = p.msgId;
             r.msgBodyProps = p.msgBodyProps;
             r.imei = p.imei;
             r.flowId = p.flowId;
-            r.body = p.body;
+            r.bodyBytes = p.bodyBytes;
 
-            // 解析消息体
-            ByteBuf bb = p.body;
-            r.replyFlowId = bb.readShort();
-            r.replyId = bb.readShort();
-            r.result = bb.readByte();
-            return r;
+            // ✅ 0x8001 消息体最少 2 + 2 + 1 = 5 字节
+            byte[] bytes = (p.bodyBytes == null) ? new byte[0] : p.bodyBytes;
+            ByteBuf bb = Unpooled.wrappedBuffer(bytes);
+            try {
+                if (bb.readableBytes() < 5) {
+                    // 数据不足，兜底，不抛异常
+                    r.replyFlowId = 0;
+                    r.replyId = 0;
+                    r.result = (byte) 0xFF;
+                    return r;
+                }
+
+                r.replyFlowId = bb.readShort();
+                r.replyId = bb.readShort();
+                r.result = bb.readByte();
+                return r;
+            } finally {
+                bb.release();
+            }
         }
     }
+
 
     /**
      * 0x0100 注册请求数据包
